@@ -20,6 +20,17 @@ const eslintConfig = [
       "next-env.d.ts",
     ],
   },
+  {
+    rules: {
+      // Permite prefijar con "_" un parámetro requerido por una firma de
+      // tipo externa (p. ej. el setAll de @supabase/ssr) que no se usa
+      // en una implementación concreta.
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig;
