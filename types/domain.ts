@@ -1,0 +1,65 @@
+import type { Tables } from "./database";
+
+// Tipos de dominio construidos sobre los tipos generados de Supabase
+// (types/database.ts). Ver quantum-signals/02-esquema-base-datos.md para
+// el esquema fuente. Estos tipos son los que consumen las páginas y
+// componentes de components/shared/ — nunca el tipo Row crudo directo,
+// para poder adaptar la forma sin tocar cada página.
+
+export type Strategy = Tables<"strategies">;
+export type StrategyMetricsRow = Tables<"strategy_metrics">;
+export type StrategyEquitySnapshot = Tables<"strategy_equity_snapshots">;
+export type SignalRow = Tables<"signals">;
+export type TradeRow = Tables<"trades">;
+
+export type StrategyStatus = "active" | "paused" | "stopped";
+export type SignalStatus = "open" | "partial" | "closed";
+export type SignalSide = "BUY" | "SELL";
+
+/** Estrategia + su snapshot cacheado de métricas (puede no existir aún). */
+export type StrategyWithMetrics = Strategy & {
+  metrics: StrategyMetricsRow | null;
+};
+
+/** Para StrategyCard: la estrategia, sus métricas y una serie corta para el sparkline. */
+export type StrategyCardData = StrategyWithMetrics & {
+  sparkline: number[];
+};
+
+/** Una señal con los datos mínimos de su estrategia embebidos (para listas). */
+export type SignalWithStrategy = SignalRow & {
+  strategy: Pick<Strategy, "id" | "name" | "slug" | "symbol" | "timeframe">;
+};
+
+/** Fila de la tabla "Operaciones recientes" de una estrategia: señal + su evento de cierre (si lo tiene). */
+export type StrategyRecentTrade = {
+  signalId: string;
+  ticket: number;
+  type: SignalSide;
+  entry: number;
+  exitPrice: number | null;
+  profit: number | null;
+  status: SignalStatus;
+  occurredAt: string;
+};
+
+/** Punto de la Equity Curve / Drawdown de una estrategia. */
+export type EquityCurvePoint = {
+  date: string;
+  equity: number;
+  drawdownPct: number;
+};
+
+/** KPIs agregados del Dashboard — todos computados en vivo a partir de
+ * strategy_equity_snapshots / strategy_metrics / signals, nunca hardcodeados.
+ * Ver features/dashboard/queries.ts para el cálculo exacto de cada campo. */
+export type DashboardKpis = {
+  equityTotal: number;
+  equityChangePctToday: number;
+  dailyPnl: number;
+  strategiesInGreenToday: number;
+  activeStrategiesCount: number;
+  activeSignalsCount: number;
+  strategiesOperatingCount: number;
+  aggregateWinRate: number;
+};

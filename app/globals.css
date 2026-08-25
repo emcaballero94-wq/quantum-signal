@@ -1,26 +1,156 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/*
+ * Fuentes autohospedadas vía @fontsource (paquetes npm, sin fetch a
+ * fonts.googleapis.com en build time — más rápido, funciona offline y
+ * evita una dependencia de red de terceros en producción).
+ */
+@import "@fontsource-variable/sora";
+@import "@fontsource-variable/manrope";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";
+
+@custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: var(--font-manrope);
+  --font-heading: var(--font-sora);
+  --font-mono: var(--font-plex-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/*
+ * Quantum Signals — sistema de diseño "dark-mode-first" (ver
+ * quantum-signals/01-fase1-arquitectura-y-decisiones.md). Los mismos
+ * tokens OKLCH usados en los Artifacts de wireframes/arquitectura se
+ * reutilizan aquí como fuente de verdad única. No se define un tema
+ * claro: el producto es oscuro por diseño, igual que Bloomberg/TradingView.
+ */
+:root {
+  --radius: 0.625rem;
+
+  --font-sora: "Sora Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-manrope: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-plex-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  --background: #0a0c10;
+  --foreground: #edeef2;
+
+  --card: #12151b;
+  --card-foreground: #edeef2;
+
+  --popover: #171b23;
+  --popover-foreground: #edeef2;
+
+  --primary: oklch(62% 0.19 255);
+  --primary-foreground: oklch(99% 0 0);
+
+  --secondary: #171b23;
+  --secondary-foreground: #edeef2;
+
+  --muted: #171b23;
+  --muted-foreground: #8a909c;
+  /* Nivel de texto aún más apagado que --muted-foreground (eyebrows,
+     labels de tabla, ejes de gráfico) — los wireframes lo llaman
+     --text-faint. No se registra en @theme inline porque no hay un patrón
+     de uso "foreground de X" claro; se referencia directo como
+     var(--text-faint) donde haga falta. */
+  --text-faint: #7d8391;
+
+  --accent: oklch(62% 0.18 300);
+  --accent-foreground: oklch(99% 0 0);
+
+  --destructive: oklch(63% 0.21 25);
+  --destructive-foreground: oklch(99% 0 0);
+
+  --success: oklch(72% 0.17 152);
+  --success-foreground: oklch(14% 0.03 152);
+
+  --warning: oklch(75% 0.15 85);
+  --warning-foreground: oklch(18% 0.03 85);
+
+  --border: #232832;
+  /* Borde suave — el que usan casi todas las superficies de los wireframes
+     (kpi, panel, strat-card, signals-list...); --border a secas queda para
+     los pocos casos donde shadcn lo aplica por defecto (Input, Card). */
+  --border-soft: #1b1f28;
+  --input: #232832;
+  --ring: oklch(62% 0.19 255);
+
+  --chart-1: oklch(62% 0.19 255);
+  --chart-2: oklch(72% 0.17 152);
+  --chart-3: oklch(62% 0.18 300);
+  --chart-4: oklch(75% 0.15 85);
+  --chart-5: oklch(63% 0.21 25);
+
+  --sidebar: #12151b;
+  --sidebar-foreground: #edeef2;
+  --sidebar-primary: oklch(62% 0.19 255);
+  --sidebar-primary-foreground: oklch(99% 0 0);
+  --sidebar-accent: #171b23;
+  --sidebar-accent-foreground: #edeef2;
+  --sidebar-border: #1b1f28;
+  --sidebar-ring: oklch(62% 0.19 255);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "cv11", "ss01";
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply font-heading;
+  }
 }
