@@ -63,3 +63,29 @@ export type DashboardKpis = {
   strategiesOperatingCount: number;
   aggregateWinRate: number;
 };
+
+/** "Estadísticas" de la portada del Admin Panel (Fase 6) — igual que
+ * DashboardKpis, un rollup liviano, no una tabla propia. Ver
+ * features/admin/queries.ts. */
+export type AdminStats = {
+  totalUsers: number;
+  totalAdmins: number;
+  activeSubscriptions: number;
+  totalStrategies: number;
+  activeStrategiesCount: number;
+  totalSignals: number;
+  openSignalsCount: number;
+};
+
+/** Fila de /admin/users: perfil + su suscripción más reciente (si tiene
+ * alguna). "Ver usuarios" del brief es de solo lectura — no incluye
+ * edición de role/subscription_tier (ver Riesgos de 08-fase6-admin-panel.md). */
+export type AdminUserRow = Pick<
+  Tables<"profiles">,
+  "id" | "email" | "full_name" | "role" | "created_at"
+> & {
+  subscription: Pick<
+    Tables<"subscriptions">,
+    "plan" | "status" | "current_period_end"
+  > | null;
+};
