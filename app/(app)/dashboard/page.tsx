@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { ActiveSignalsLive } from "@/components/shared/ActiveSignalsLive";
 import { PerformanceWidget } from "@/components/shared/PerformanceWidget";
-import { SignalListHeader, SignalRow } from "@/components/shared/SignalRow";
 import { StrategyCard } from "@/components/shared/StrategyCard";
 import {
   getActiveSignalsPreview,
@@ -108,16 +108,7 @@ export default async function DashboardPage() {
             Ver todas →
           </Link>
         </div>
-        <div className="overflow-hidden rounded-[14px] border border-[var(--border-soft)] bg-card">
-          <SignalListHeader />
-          {activeSignals.length === 0 ? (
-            <div className="px-[18px] py-10 text-center text-sm text-muted-foreground">
-              No hay señales activas en este momento.
-            </div>
-          ) : (
-            activeSignals.map((signal) => <SignalRow key={signal.id} signal={signal} />)
-          )}
-        </div>
+        <ActiveSignalsLive initialSignals={activeSignals} limit={3} />
       </section>
 
       <section className="flex flex-col gap-3.5">

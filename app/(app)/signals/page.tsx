@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { SignalCard } from "@/components/shared/SignalCard";
-import { SignalListHeader, SignalRow } from "@/components/shared/SignalRow";
+import { SignalsListLive } from "@/components/shared/SignalsListLive";
 import { cn } from "@/lib/utils";
 import { getFeaturedSignal, getSignalsList, type SignalsFilter } from "@/features/signals/queries";
 
@@ -36,8 +35,6 @@ export default async function SignalsPage({ searchParams }: Props) {
     getSignalsList(filter, 50),
   ]);
 
-  const listSignals = signals.filter((s) => s.id !== featured?.id);
-
   return (
     <>
       <div className="flex items-center justify-between">
@@ -58,26 +55,12 @@ export default async function SignalsPage({ searchParams }: Props) {
         </div>
       </div>
 
-      {featured ? (
-        <SignalCard signal={featured} />
-      ) : (
-        <div className="rounded-2xl border border-[var(--border-soft)] bg-card px-6 py-10 text-center text-sm text-muted-foreground">
-          Todavía no hay señales registradas.
-        </div>
-      )}
-
-      <div className="overflow-hidden rounded-[14px] border border-[var(--border-soft)] bg-card">
-        <SignalListHeader showLink />
-        {listSignals.length === 0 ? (
-          <div className="px-[18px] py-10 text-center text-sm text-muted-foreground">
-            {filter === "all"
-              ? "No hay más señales para mostrar."
-              : "No hay señales con este filtro."}
-          </div>
-        ) : (
-          listSignals.map((signal) => <SignalRow key={signal.id} signal={signal} showLink />)
-        )}
-      </div>
+      <SignalsListLive
+        initialFeatured={featured}
+        initialSignals={signals}
+        filter={filter}
+        limit={50}
+      />
     </>
   );
 }

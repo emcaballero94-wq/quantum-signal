@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { SignalCard } from "@/components/shared/SignalCard";
+import { SignalDetailLive } from "@/components/shared/SignalDetailLive";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { getSignalById } from "@/features/signals/queries";
 import { getStrategyRecentTrades } from "@/features/strategies/queries";
@@ -44,7 +44,7 @@ export default async function SignalDetailPage({ params }: Props) {
         &nbsp;/&nbsp; {signal.strategy.name} #{signal.mt5_position_ticket}
       </div>
 
-      <SignalCard signal={signal} />
+      <SignalDetailLive initialSignal={signal} />
 
       {recentTrades.length > 0 && (
         <div className="rounded-[14px] border border-[var(--border-soft)] bg-card p-[22px]">
