@@ -1,8 +1,9 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { Mt5WebhookPayloadSchema } from "@/lib/validations/mt5-webhook";
+import { dispatchSignalNotification } from "@/services/notifications/dispatch";
 import { verifyBridgeKey } from "@/services/mt5-bridge/auth";
 import { handleMt5Event } from "@/services/mt5-bridge/handle-event";
 
@@ -48,6 +49,21 @@ export async function POST(request: NextRequest) {
   }
 
   const result = await handleMt5Event(supabase, parsed.data);
+
+  // Fase 1, decisión 7: nunca bloquear la respuesta al EA por trabajo de
+  // notificación. after() (next/server) corre esto una vez que la response
+  // ya se envió, dentro de la misma invocación de función -- a diferencia
+  // de un fire-and-forget sin await, el runtime sabe que hay trabajo
+  // pendiente y no debería congelar la función antes de que termine (ver
+  // services/mt5-bridge/auth.ts para el mismo riesgo ya documentado en
+  // Fase 4). `result.notify` solo viene poblado en un evento genuinamente
+  // nuevo (ver services/mt5-bridge/handle-event.ts) -- un reintento
+  // idempotente del EA nunca reenvía una notificación ya mandada.
+  if (result.notify) {
+    const job = result.notify;
+    after(() => dispatchSignalNotification(supabase, job));
+  }
+
   return NextResponse.json(result.body, { status: result.status });
 }
 

@@ -8,11 +8,22 @@ import type {
   OpenPayload,
   PartialClosePayload,
 } from "@/lib/validations/mt5-webhook";
+import type { SignalNotificationJob } from "@/services/notifications/dispatch";
 
 export type HandleResult = {
   status: 200 | 404 | 500;
   body: { ok: boolean; detail?: string; error?: string };
+  /**
+   * Presente SOLO cuando esta llamada aplicó un evento genuinamente nuevo
+   * (nunca en un reintento idempotente del EA, ver el 23505 más abajo).
+   * app/api/mt5/webhook/route.ts lo despacha vía after() -- este archivo
+   * sigue sin importar nada de next/server a propósito (Fase 1: services/
+   * libre de imports específicos del framework; ver 09-fase7-telegram.md).
+   */
+  notify?: SignalNotificationJob;
 };
+
+type StrategyRef = { id: string; name: string; symbol: string };
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -35,7 +46,7 @@ export async function handleMt5Event(
 ): Promise<HandleResult> {
   const { data: strategy, error: strategyError } = await supabase
     .from("strategies")
-    .select("id")
+    .select("id, name, symbol")
     .eq("name", payload.strategy)
     .maybeSingle();
 
@@ -51,13 +62,13 @@ export async function handleMt5Event(
 
   switch (payload.action) {
     case "open":
-      return handleOpen(supabase, strategy.id, payload);
+      return handleOpen(supabase, strategy, payload);
     case "modify":
       return handleModify(supabase, strategy.id, payload);
     case "partial_close":
-      return handleClose(supabase, strategy.id, payload, "partial_close");
+      return handleClose(supabase, strategy, payload, "partial_close");
     case "full_close":
-      return handleClose(supabase, strategy.id, payload, "full_close");
+      return handleClose(supabase, strategy, payload, "full_close");
   }
 }
 
@@ -76,13 +87,13 @@ async function findSignal(
 
 async function handleOpen(
   supabase: SupabaseClient<Database>,
-  strategyId: string,
+  strategy: StrategyRef,
   payload: OpenPayload
 ): Promise<HandleResult> {
   const { data: inserted, error: insertError } = await supabase
     .from("signals")
     .insert({
-      strategy_id: strategyId,
+      strategy_id: strategy.id,
       mt5_position_ticket: payload.position_ticket,
       type: payload.type,
       entry: payload.entry,
@@ -96,6 +107,10 @@ async function handleOpen(
     .single();
 
   let signalId: string;
+  // Notificar solo cuando ESTE insert fue el que creó la fila -- la rama
+  // de abajo (23505) es un reintento del EA sobre una señal que ya existía
+  // y ya generó su notificación la primera vez.
+  const isNewSignal = !insertError;
 
   if (insertError) {
     if (insertError.code !== UNIQUE_VIOLATION) {
@@ -105,7 +120,7 @@ async function handleOpen(
     // asegurar (best-effort) que el trade "open" también quede logueado.
     const { data: existing, error: fetchError } = await findSignal(
       supabase,
-      strategyId,
+      strategy.id,
       payload.position_ticket
     );
     if (fetchError || !existing) {
@@ -131,7 +146,22 @@ async function handleOpen(
     return { status: 500, body: { ok: false, error: tradeError.message } };
   }
 
-  return { status: 200, body: { ok: true, detail: "open aplicado" } };
+  const notify: SignalNotificationJob | undefined = isNewSignal
+    ? {
+        kind: "open",
+        signalId,
+        strategyId: strategy.id,
+        strategyName: strategy.name,
+        symbol: strategy.symbol,
+        side: payload.type,
+        entry: payload.entry,
+        sl: payload.sl,
+        tp: payload.tp,
+        volume: payload.volume,
+      }
+    : undefined;
+
+  return { status: 200, body: { ok: true, detail: "open aplicado" }, notify };
 }
 
 async function handleModify(
@@ -177,13 +207,13 @@ async function handleModify(
 
 async function handleClose(
   supabase: SupabaseClient<Database>,
-  strategyId: string,
+  strategy: StrategyRef,
   payload: PartialClosePayload | FullClosePayload,
   eventType: "partial_close" | "full_close"
 ): Promise<HandleResult> {
   const { data: signal, error: findError } = await findSignal(
     supabase,
-    strategyId,
+    strategy.id,
     payload.position_ticket
   );
   if (findError) return { status: 500, body: { ok: false, error: findError.message } };
@@ -204,12 +234,15 @@ async function handleClose(
     if (tradeError.code === UNIQUE_VIOLATION) {
       // Reintento exacto de un cierre ya procesado: no se vuelve a tocar
       // `signals` ni a llamar mt5_apply_close (eso duplicaría el profit
-      // en la curva de equity). 200 igual: el estado deseado ya está
-      // aplicado, que es lo que le importa al EA.
+      // en la curva de equity), y tampoco se notifica de nuevo -- ya se
+      // notificó cuando este cierre se aplicó por primera vez. 200 igual:
+      // el estado deseado ya está aplicado, que es lo que le importa al EA.
       return { status: 200, body: { ok: true, detail: `${eventType} ya estaba aplicado (reintento)` } };
     }
     return { status: 500, body: { ok: false, error: tradeError.message } };
   }
+
+  let notify: SignalNotificationJob;
 
   if (eventType === "partial_close") {
     const closedVolume = (payload as PartialClosePayload).volume;
@@ -219,19 +252,41 @@ async function handleClose(
       .update({ volume: remaining, status: "partial", updated_at: new Date().toISOString() })
       .eq("id", signal.id);
     if (updateError) return { status: 500, body: { ok: false, error: updateError.message } };
+
+    notify = {
+      kind: "partial_close",
+      signalId: signal.id,
+      strategyId: strategy.id,
+      strategyName: strategy.name,
+      symbol: strategy.symbol,
+      closedVolume,
+      remainingVolume: remaining,
+      price: payload.price,
+      profit: payload.profit,
+    };
   } else {
     const { error: updateError } = await supabase
       .from("signals")
       .update({ status: "closed", closed_at: payload.time, updated_at: new Date().toISOString() })
       .eq("id", signal.id);
     if (updateError) return { status: 500, body: { ok: false, error: updateError.message } };
+
+    notify = {
+      kind: "full_close",
+      signalId: signal.id,
+      strategyId: strategy.id,
+      strategyName: strategy.name,
+      symbol: strategy.symbol,
+      price: payload.price,
+      profit: payload.profit,
+    };
   }
 
   // Solo se llega acá tras un INSERT realmente nuevo en `trades` (ver el
   // 23505 de arriba) -- mt5_apply_close() es seguro de llamar una única
   // vez por evento real.
   const { error: rpcError } = await supabase.rpc("mt5_apply_close", {
-    p_strategy_id: strategyId,
+    p_strategy_id: strategy.id,
     p_realized_profit: payload.profit,
     p_at: payload.time,
   });
@@ -240,17 +295,20 @@ async function handleClose(
     // EA para no reintentar. Un fallo acá degrada a "métricas
     // desactualizadas para esta estrategia", no pierde el evento de
     // trading. Se reporta 200 igual; el detail queda en logs para
-    // detectarlo (ver reporte de Fase 4, Riesgos).
+    // detectarlo (ver reporte de Fase 4, Riesgos). La notificación sigue
+    // saliendo -- el usuario se enteró de un cierre real, que es lo que
+    // pasó, aunque las métricas cacheadas tarden en reflejarlo.
     return {
       status: 200,
       body: {
         ok: true,
         detail: `${eventType} aplicado; recálculo de métricas falló: ${rpcError.message}`,
       },
+      notify,
     };
   }
 
-  return { status: 200, body: { ok: true, detail: `${eventType} aplicado` } };
+  return { status: 200, body: { ok: true, detail: `${eventType} aplicado` }, notify };
 }
 
 function notFoundSignal(positionTicket: number): HandleResult {

@@ -38,6 +38,16 @@ const NAV_ITEMS = [
     ),
   },
   {
+    href: "/notifications",
+    label: "Notificaciones",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M4 6.5a4 4 0 0 1 8 0v3l1.2 2H2.8L4 9.5v-3Z" strokeLinejoin="round" />
+        <path d="M6.5 13.5a1.5 1.5 0 0 0 3 0" />
+      </svg>
+    ),
+  },
+  {
     href: "/subscription",
     label: "Suscripción",
     icon: (
