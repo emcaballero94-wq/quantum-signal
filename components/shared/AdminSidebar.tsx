@@ -36,6 +36,16 @@ const NAV_ITEMS = [
       </svg>
     ),
   },
+  {
+    href: "/admin/audit-log",
+    label: "Auditoría",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <path d="M4 1.5h6L13 4.5V14.5H3V1.5H4Z" />
+        <path d="M5.5 7h5M5.5 9.5h5M5.5 12h3" />
+      </svg>
+    ),
+  },
 ];
 
 // Réplica de AppSidebar.tsx (Fase 3) con dos diferencias intencionales:

@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 
 import { createClient } from "@/lib/supabase/server";
 import { slugify } from "@/lib/utils/slug";
-import { createStrategySchema } from "@/lib/validations/admin";
+import { activateSubscriptionSchema, createStrategySchema } from "@/lib/validations/admin";
+import { logAdminAction } from "@/features/admin/audit";
 
 export type AdminActionState = {
   error?: string;
@@ -127,6 +128,27 @@ export async function createStrategy(
     };
   }
 
+  const { error: auditError } = await logAdminAction(supabase, {
+    actorId: claims.claims.sub as string,
+    action: "create_strategy",
+    targetTable: "strategies",
+    targetId: strategy.id,
+    before: null,
+    after: {
+      name: parsed.data.name,
+      symbol: parsed.data.symbol,
+      timeframe: parsed.data.timeframe,
+      slug,
+      status: "active",
+    },
+  });
+  if (auditError) {
+    return {
+      error:
+        "La estrategia se creó, pero no se pudo registrar en el log de auditoría. Avisale al equipo técnico.",
+    };
+  }
+
   revalidatePath("/admin/strategies");
   revalidatePath("/strategies");
   revalidatePath("/dashboard");
@@ -150,13 +172,143 @@ export async function setStrategyStatus(
   status: "active" | "paused"
 ): Promise<void> {
   const supabase = await createClient();
+
+  // Se lee el status anterior antes de pisarlo -- admin_audit_log necesita
+  // el before/after real, no solo el valor nuevo (Fase 8).
+  const { data: current, error: fetchError } = await supabase
+    .from("strategies")
+    .select("status")
+    .eq("id", strategyId)
+    .single();
+  if (fetchError) throw fetchError;
+
   const { error } = await supabase
     .from("strategies")
     .update({ status })
     .eq("id", strategyId);
   if (error) throw error;
 
+  // Esta acción no usa useActionState (ver comentario del bloque de arriba)
+  // -- no hay canal de error de formulario para avisar un fallo parcial de
+  // auditoría. Se loguea server-side y no se bloquea el cambio de estado ya
+  // aplicado: distinto de createStrategy/activateSubscription, que sí
+  // pueden mostrarle el fallo al admin porque corren con useActionState.
+  const { data: claims } = await supabase.auth.getClaims();
+  if (claims?.claims) {
+    await logAdminAction(supabase, {
+      actorId: claims.claims.sub as string,
+      action: "set_strategy_status",
+      targetTable: "strategies",
+      targetId: strategyId,
+      before: { status: current.status },
+      after: { status },
+    });
+  }
+
   revalidatePath("/admin/strategies");
   revalidatePath("/strategies");
   revalidatePath("/dashboard");
+}
+
+/**
+ * Activar suscripción — el admin da de alta manualmente la suscripción de
+ * un usuario después de cobrarle por fuera de la app (cobro orgánico, sin
+ * Stripe todavía). Inserta una fila NUEVA en `subscriptions` en vez de
+ * actualizar una existente: `subscriptions` es 1-a-muchos por diseño
+ * (historial de planes, ver comentario de `getAdminUsers` en queries.ts),
+ * así que cada activación es un evento de historial, no una edición.
+ *
+ * Igual que `createStrategy`: dos inserts planos (RLS), no un RPC
+ * `SECURITY DEFINER` -- `subscriptions_admin_write` y
+ * `subscription_strategies_admin_write` (ambas `private.is_admin()`) ya
+ * alcanzan, mismo criterio de Fase 6 para no sumar superficie de ataque sin
+ * necesidad.
+ */
+export async function activateSubscription(
+  _prevState: AdminActionState,
+  formData: FormData
+): Promise<AdminActionState> {
+  const parsed = activateSubscriptionSchema.safeParse({
+    userId: formData.get("userId"),
+    plan: formData.get("plan"),
+    strategyIds: formData.getAll("strategyIds"),
+  });
+
+  if (!parsed.success) {
+    return { fieldErrors: parsed.error.flatten().fieldErrors };
+  }
+
+  const supabase = await createClient();
+
+  const { data: claims } = await supabase.auth.getClaims();
+  if (!claims?.claims) {
+    return { error: "Tu sesión expiró. Iniciá sesión de nuevo." };
+  }
+
+  // Elite no usa subscription_strategies (signals_read_if_entitled resuelve
+  // elite por subscriptions.plan directamente) -- cualquier id que haya
+  // llegado en el form para ese plan se ignora a propósito, no se inserta.
+  const strategyIds = parsed.data.plan === "elite" ? [] : parsed.data.strategyIds;
+
+  const { data: subscription, error: insertError } = await supabase
+    .from("subscriptions")
+    .insert({
+      user_id: parsed.data.userId,
+      plan: parsed.data.plan,
+      status: "active",
+    })
+    .select("id")
+    .single();
+
+  if (insertError) {
+    console.error("[admin] error creando suscripción:", insertError.message);
+    return { error: "No se pudo activar la suscripción. Intentá de nuevo." };
+  }
+
+  if (strategyIds.length > 0) {
+    const { error: linkError } = await supabase.from("subscription_strategies").insert(
+      strategyIds.map((strategyId) => ({
+        subscription_id: subscription.id,
+        strategy_id: strategyId,
+      }))
+    );
+    if (linkError) {
+      // Mismo criterio que el gap de strategy_metrics en createStrategy:
+      // la suscripción ya quedó creada, no hay transacción multi-tabla vía
+      // PostgREST para revertirla -- se reporta el fallo parcial en vez de
+      // mostrar éxito.
+      console.error(
+        "[admin] suscripción creada pero falló subscription_strategies:",
+        linkError.message
+      );
+      return {
+        error:
+          "La suscripción se creó, pero no se pudieron asignar las estrategias. Avisale al equipo técnico.",
+      };
+    }
+  }
+
+  const { error: auditError } = await logAdminAction(supabase, {
+    actorId: claims.claims.sub as string,
+    action: "activate_subscription",
+    targetTable: "subscriptions",
+    targetId: subscription.id,
+    before: null,
+    after: {
+      user_id: parsed.data.userId,
+      plan: parsed.data.plan,
+      status: "active",
+      strategy_ids: strategyIds,
+    },
+  });
+  if (auditError) {
+    return {
+      error:
+        "La suscripción se activó, pero no se pudo registrar en el log de auditoría. Avisale al equipo técnico.",
+    };
+  }
+
+  revalidatePath("/admin/users");
+  revalidatePath("/dashboard");
+  return { success: "Suscripción activada." };
 }

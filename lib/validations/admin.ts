@@ -28,3 +28,37 @@ export const createStrategySchema = z.object({
 
 export type CreateStrategyInput = z.infer<typeof createStrategySchema>;
 export { TIMEFRAMES };
+
+const PLANS = ["starter", "pro", "elite"] as const;
+
+/** Reglas de entitlement de 02-esquema-base-datos.md (comentario junto a
+ * subscription_strategies): Starter = 1 fila; Pro = hasta 5; Elite no
+ * necesita filas (signals_read_if_entitled resuelve elite por
+ * subscriptions.plan directamente). Se valida acá, antes de tocar la base,
+ * para no depender solo del error crudo de Postgres si algún día
+ * subscription_strategies gana un check constraint propio. */
+export const activateSubscriptionSchema = z
+  .object({
+    userId: z.uuid("Usuario inválido."),
+    plan: z.enum(PLANS, "Elegí un plan válido."),
+    strategyIds: z.array(z.uuid()).default([]),
+  })
+  .superRefine(({ plan, strategyIds }, ctx) => {
+    if (plan === "starter" && strategyIds.length !== 1) {
+      ctx.addIssue({
+        code: "custom",
+        message: "El plan Starter requiere exactamente 1 estrategia.",
+        path: ["strategyIds"],
+      });
+    }
+    if (plan === "pro" && (strategyIds.length < 1 || strategyIds.length > 5)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "El plan Pro admite entre 1 y 5 estrategias.",
+        path: ["strategyIds"],
+      });
+    }
+  });
+
+export type ActivateSubscriptionInput = z.infer<typeof activateSubscriptionSchema>;
+export { PLANS };

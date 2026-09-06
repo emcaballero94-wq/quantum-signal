@@ -1,8 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
 import type {
+  AdminAuditLogRow,
   AdminStats,
   AdminUserRow,
   SignalWithStrategy,
+  StrategyOption,
   StrategyWithMetrics,
 } from "@/types/domain";
 
@@ -120,6 +122,48 @@ export async function getAdminUsers(): Promise<AdminUserRow[]> {
         : null,
     };
   });
+}
+
+/** Lista liviana de estrategias para el checklist de "Activar suscripción"
+ * en /admin/users — a propósito no reusa getAdminStrategies() (trae
+ * strategy_metrics completo, que ese formulario no necesita). Incluye
+ * pausadas: el admin puede estar activando un plan retroactivo a un
+ * período en que la estrategia sí operaba, no hay razón para ocultarlas. */
+export async function getStrategiesForSelect(): Promise<StrategyOption[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("strategies")
+    .select("id, name, status")
+    .order("name");
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** Últimas N entradas de admin_audit_log — /admin/audit-log. El join con
+ * `profiles` es manual (dos queries + Map), no un embed de PostgREST vía
+ * FK: mismo patrón ya usado en getAdminUsers() para profiles↔subscriptions,
+ * y evita un N+1 si más adelante esto pagina de a muchas filas. */
+export async function getAdminAuditLog(limit = 50): Promise<AdminAuditLogRow[]> {
+  const supabase = await createClient();
+  const { data: entries, error } = await supabase
+    .from("admin_audit_log")
+    .select("id, actor_id, action, target_table, target_id, before_data, after_data, created_at")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+
+  const actorIds = [...new Set((entries ?? []).map((e) => e.actor_id))];
+  const { data: actors, error: actorsError } =
+    actorIds.length > 0
+      ? await supabase.from("profiles").select("id, email, full_name").in("id", actorIds)
+      : { data: [], error: null };
+  if (actorsError) throw actorsError;
+
+  const actorById = new Map((actors ?? []).map((a) => [a.id, a]));
+  return (entries ?? []).map((entry) => ({
+    ...entry,
+    actor: actorById.get(entry.actor_id) ?? null,
+  }));
 }
 
 /** Últimas N señales de cualquier estrategia — preview "Ver señales" de la

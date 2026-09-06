@@ -89,3 +89,16 @@ export type AdminUserRow = Pick<
     "plan" | "status" | "current_period_end"
   > | null;
 };
+
+/** Estrategia liviana para el checklist de "Activar suscripción" — solo lo
+ * que ese formulario necesita, no StrategyWithMetrics completo. */
+export type StrategyOption = Pick<Strategy, "id" | "name" | "status">;
+
+/** Fila de /admin/audit-log: entrada de admin_audit_log + el perfil de
+ * quien la generó (join manual en la query, no una FK embed de PostgREST,
+ * para reusar el mismo profile Map en listados largos). `actor` es `null`
+ * solo si el admin que generó la entrada fue borrado después — el registro
+ * en sí nunca se borra (Fase 8, tabla append-only). */
+export type AdminAuditLogRow = Tables<"admin_audit_log"> & {
+  actor: Pick<Tables<"profiles">, "id" | "email" | "full_name"> | null;
+};
